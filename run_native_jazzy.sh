@@ -30,8 +30,9 @@ Usage: $(basename "$0") [OPTION]
 Unified native installer & launcher for Robotics & ROS 2 Essentials (ROS 2 Jazzy).
 
 Options:
-  (no option)     Full setup (if needed), build workspace, and launch Gazebo + RViz2
+  (no option)     Setup & build if not yet built, then launch Gazebo + RViz2
   --setup-only    Install dependencies, clone/build workspace, and configure ~/.bashrc only
+  --rebuild       Force re-running setup & build, then launch Gazebo + RViz2
   --launch        Launch Gazebo + RViz2 simulation directly (assumes already built)
   --slam          Launch slam_toolbox online async node (run in a 2nd terminal)
   --teleop        Launch teleop_twist_keyboard (run in a 3rd terminal)
@@ -41,10 +42,11 @@ EOF
 }
 
 # --- Parse Arguments ---
-MODE="all"
+MODE="auto"
 if [[ $# -gt 0 ]]; then
   case "$1" in
     --setup-only) MODE="setup" ;;
+    --rebuild)    MODE="rebuild" ;;
     --launch)     MODE="launch" ;;
     --slam)       MODE="slam" ;;
     --teleop)     MODE="teleop" ;;
@@ -180,11 +182,21 @@ case "${MODE}" in
     run_setup
     ok "Setup complete! Run './$(basename "$0") --launch' to start the simulation."
     ;;
-  all)
-    run_setup
+  auto)
+    if [[ ! -d "${WS_DIR}/install/andino_gz" ]]; then
+      run_setup
+    else
+      ok "Workspace already built at ${WS_DIR}. Skipping setup (use --rebuild to force)."
+    fi
     source_env
     info "Launching Gazebo Harmonic & RViz2 simulation..."
     info "Tip: Click Play (▶) in Gazebo, and run './$(basename "$0") --slam' in another terminal."
+    exec ros2 launch andino_gz andino_gz.launch.py
+    ;;
+  rebuild)
+    run_setup
+    source_env
+    info "Launching Gazebo Harmonic & RViz2 simulation..."
     exec ros2 launch andino_gz andino_gz.launch.py
     ;;
   launch)
