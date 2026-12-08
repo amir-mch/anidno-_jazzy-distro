@@ -143,6 +143,12 @@ run_setup() {
     ok "andino_gz already exists in ${WS_DIR}/src/andino_gz."
   fi
 
+  # Patch Gazebo GUI config for responsive Teleop & KeyPublisher keyboard control
+  local gz_gui_cfg="${WS_DIR}/src/andino_gz/andino_gz/config_gui/default.config"
+  if [[ -f "${gz_gui_cfg}" && -f "${SCRIPT_DIR}/scripts/patch_andino_gz_gui.py" ]]; then
+    python3 "${SCRIPT_DIR}/scripts/patch_andino_gz_gui.py" "${gz_gui_cfg}"
+  fi
+
   # Clone andino_description and andino_slam from Ekumen-OS/andino (main branch)
   if [[ ! -d "${WS_DIR}/src/andino_description" || ! -d "${WS_DIR}/src/andino_slam" ]]; then
     info "Cloning andino_description and andino_slam from Ekumen-OS/andino..."
@@ -165,7 +171,7 @@ run_setup() {
   rosdep install --from-paths src --ignore-src -r -y --rosdistro "${ROS_DISTRO}"
 
   info "Building workspace with colcon..."
-  colcon build --symlink-install
+  PYTHONNOUSERSITE=1 colcon build --symlink-install
   ok "Workspace built successfully!"
 
   # Configure ~/.bashrc idempotently
@@ -174,6 +180,26 @@ run_setup() {
   grep -qxF "${ros_line}" "$HOME/.bashrc" || echo "${ros_line}" >> "$HOME/.bashrc"
   grep -qxF "${ws_line}"  "$HOME/.bashrc" || echo "${ws_line}"  >> "$HOME/.bashrc"
   ok "Updated ~/.bashrc with ROS 2 ${ROS_DISTRO} and ${WS_DIR} setup."
+}
+
+launch_with_keyboard_bridge() {
+  local nav2_arg="${1:-False}"
+  local bg_pids=()
+  cleanup_bg() {
+    for pid in "${bg_pids[@]}"; do
+      kill "$pid" 2>/dev/null || true
+    done
+  }
+  trap cleanup_bg EXIT INT TERM
+
+  # Bridge Gazebo KeyPublisher /keyboard/keypress to ROS 2 and run gz_keyboard_teleop
+  ros2 run ros_gz_bridge parameter_bridge "/keyboard/keypress@std_msgs/msg/Int32[gz.msgs.Int32" >/dev/null 2>&1 &
+  bg_pids+=($!)
+  ros2 run andino_teleop gz_keyboard_teleop >/dev/null 2>&1 &
+  bg_pids+=($!)
+
+  info "Keyboard control active in Gazebo window (Arrow keys, WASD, IJKL, Space=Stop)."
+  ros2 launch andino_gz andino_gz.launch.py "nav2:=${nav2_arg}"
 }
 
 # --- Main Execution ---
@@ -191,18 +217,18 @@ case "${MODE}" in
     source_env
     info "Launching Gazebo Harmonic & RViz2 simulation..."
     info "Tip: Click Play (▶) in Gazebo, and run './$(basename "$0") --slam' in another terminal."
-    exec ros2 launch andino_gz andino_gz.launch.py
+    launch_with_keyboard_bridge False
     ;;
   rebuild)
     run_setup
     source_env
     info "Launching Gazebo Harmonic & RViz2 simulation..."
-    exec ros2 launch andino_gz andino_gz.launch.py
+    launch_with_keyboard_bridge False
     ;;
   launch)
     source_env
     info "Launching Gazebo Harmonic & RViz2 simulation..."
-    exec ros2 launch andino_gz andino_gz.launch.py
+    launch_with_keyboard_bridge False
     ;;
   slam)
     source_env
@@ -211,12 +237,12 @@ case "${MODE}" in
     ;;
   teleop)
     source_env
-    info "Launching teleop_twist_keyboard..."
-    exec ros2 run teleop_twist_keyboard teleop_twist_keyboard
+    info "Launching Andino keyboard teleop (Arrow keys, WASD, IJKL)..."
+    exec ros2 run andino_teleop keyboard_teleop
     ;;
   nav2)
     source_env
     info "Launching Gazebo Harmonic & RViz2 with Nav2 enabled..."
-    exec ros2 launch andino_gz andino_gz.launch.py nav2:=True
+    launch_with_keyboard_bridge True
     ;;
 esac
