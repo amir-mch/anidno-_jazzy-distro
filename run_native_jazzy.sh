@@ -143,10 +143,10 @@ run_setup() {
     ok "andino_gz already exists in ${WS_DIR}/src/andino_gz."
   fi
 
-  # Patch Gazebo GUI config for responsive Teleop & KeyPublisher keyboard control
-  local gz_gui_cfg="${WS_DIR}/src/andino_gz/andino_gz/config_gui/default.config"
-  if [[ -f "${gz_gui_cfg}" && -f "${SCRIPT_DIR}/scripts/patch_andino_gz_gui.py" ]]; then
-    python3 "${SCRIPT_DIR}/scripts/patch_andino_gz_gui.py" "${gz_gui_cfg}"
+  # Patch Gazebo GUI, Nav2 params, and RViz2 config for ROS 2 Jazzy
+  local andino_gz_pkg="${WS_DIR}/src/andino_gz/andino_gz"
+  if [[ -d "${andino_gz_pkg}" && -f "${SCRIPT_DIR}/scripts/patch_andino_gz_gui.py" ]]; then
+    python3 "${SCRIPT_DIR}/scripts/patch_andino_gz_gui.py" "${andino_gz_pkg}"
   fi
 
   # Clone andino_description and andino_slam from Ekumen-OS/andino (main branch)
