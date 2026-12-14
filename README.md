@@ -18,7 +18,7 @@ It provides hands-on robotics exercises using the [Andino robot](https://github.
 - **Custom Nav2 Planner (`packages/custom_nav2_planner`):**
   - Updated C++ standard to **C++17**.
   - Updated `CustomPlanner::createPlan(...)` signature to match the ROS 2 Jazzy `nav2_core::GlobalPlanner` API (including `std::function<bool()> cancel_checker`).
-- **Guides Included:** Added [`GUIDE.md`](GUIDE.md) and [`Robotics_ROS2_SLAM_Guide.pdf`](Robotics_ROS2_SLAM_Guide.pdf) with complete step-by-step commands and troubleshooting.
+- **Guides Included:** Added [`GUIDE.md`](GUIDE.md), [`Robotics_ROS2_Jazzy_Complete_Guide_FA.pdf`](Robotics_ROS2_Jazzy_Complete_Guide_FA.pdf) (Persian Complete Guide), [`Robotics_ROS2_Jazzy_Complete_Guide.pdf`](Robotics_ROS2_Jazzy_Complete_Guide.pdf) (English Complete Guide), and [`Robotics_ROS2_SLAM_Guide.pdf`](Robotics_ROS2_SLAM_Guide.pdf) with complete step-by-step commands and troubleshooting.
 
 ---
 
