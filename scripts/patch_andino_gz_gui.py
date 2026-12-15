@@ -131,12 +131,21 @@ def patch_default_config(config_path: str) -> None:
 
 
 def patch_urdf(urdf_path: str) -> None:
-    """Remove nonexistent caster joints from JointStatePublisher in andino_gz.urdf.xacro."""
+    """Remove nonexistent caster joints and set low friction on caster_link."""
     with open(urdf_path, "r", encoding="utf-8") as f:
         text = f.read()
 
     text = re.sub(r'\s*<joint_name>caster_wheel_joint</joint_name>', '', text)
     text = re.sub(r'\s*<joint_name>caster_rotation_joint</joint_name>', '', text)
+
+    if 'reference="caster_link"' not in text:
+        caster_friction = (
+            '  <gazebo reference="caster_link">\n'
+            '    <mu1>0.001</mu1>\n'
+            '    <mu2>0.001</mu2>\n'
+            '  </gazebo>\n\n'
+        )
+        text = text.replace("</robot>", caster_friction + "</robot>")
 
     with open(urdf_path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -166,6 +175,49 @@ def patch_nav2_params(params_path: str) -> None:
     text = text.replace(
         "        inflation_radius: 0.2\n      always_send_full_costmap: True",
         "        inflation_radius: 0.35\n      always_send_full_costmap: True",
+    )
+
+    # Tune controller_server, progress_checker, and velocity_smoother
+    tuning_replacements = [
+        ("    controller_frequency: 10.0", "    controller_frequency: 20.0"),
+        ("      movement_time_allowance: 10.0", "      movement_time_allowance: 15.0"),
+        ("    smoothing_frequency: 10.0", "    smoothing_frequency: 20.0"),
+        ("    max_velocity: [0.25, 0.0, 1.0]", "    max_velocity: [0.45, 0.0, 2.0]"),
+        ("    min_velocity: [-0.25, 0.0, -1.0]", "    min_velocity: [-0.45, 0.0, -2.0]"),
+    ]
+    for old, new in tuning_replacements:
+        text = text.replace(old, new)
+
+    rpp_block = (
+        "    FollowPath:\n"
+        '      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"\n'
+        "      desired_linear_vel: 0.45\n"
+        "      lookahead_dist: 0.6\n"
+        "      min_lookahead_dist: 0.3\n"
+        "      max_lookahead_dist: 0.9\n"
+        "      lookahead_time: 1.5\n"
+        "      rotate_to_heading_angular_vel: 1.8\n"
+        "      transform_tolerance: 0.2\n"
+        "      use_velocity_scaled_lookahead_dist: false\n"
+        "      min_approach_linear_velocity: 0.08\n"
+        "      approach_velocity_scaling_dist: 0.6\n"
+        "      use_collision_detection: true\n"
+        "      max_allowed_time_to_collision_up_to_carrot: 1.0\n"
+        "      use_regulated_linear_velocity_scaling: true\n"
+        "      use_cost_regulated_linear_velocity_scaling: false\n"
+        "      regulated_linear_scaling_min_radius: 0.9\n"
+        "      regulated_linear_scaling_min_speed: 0.25\n"
+        "      use_rotate_to_heading: true\n"
+        "      allow_reversing: false\n"
+        "      rotate_to_heading_min_angle: 0.785\n"
+        "      max_angular_accel: 3.2\n"
+        "      max_robot_pose_search_dist: 10.0\n\n"
+    )
+    text = re.sub(
+        r"(?:    # DWB parameters\n)?    FollowPath:\n.*?(?=local_costmap:)",
+        rpp_block,
+        text,
+        flags=re.DOTALL,
     )
 
     # Ensure AMCL publishes map -> odom at spawn
