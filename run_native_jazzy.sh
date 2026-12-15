@@ -184,6 +184,13 @@ run_setup() {
 
 launch_with_keyboard_bridge() {
   local nav2_arg="${1:-False}"
+  local rviz_cfg="${WS_DIR}/src/andino_gz/andino_gz/rviz/andino_gz.rviz"
+  if [[ -f "${rviz_cfg}" ]]; then
+    local target_frame="odom"
+    [[ "${nav2_arg}" == "True" ]] && target_frame="map"
+    sed -i -E "s/^([[:space:]]*Fixed Frame:[[:space:]]*).*/\1${target_frame}/" "${rviz_cfg}"
+  fi
+
   local bg_pids=()
   cleanup_bg() {
     for pid in "${bg_pids[@]}"; do
@@ -196,6 +203,17 @@ launch_with_keyboard_bridge() {
   ros2 run ros_gz_bridge parameter_bridge "/keyboard/keypress@std_msgs/msg/Int32[gz.msgs.Int32" >/dev/null 2>&1 &
   bg_pids+=($!)
   ros2 run andino_teleop gz_keyboard_teleop >/dev/null 2>&1 &
+  bg_pids+=($!)
+
+  # Auto-unpause Gazebo once /world/gazebo_world/control is ready so /clock and /joint_states start
+  (
+    for _ in $(seq 1 30); do
+      if gz service -s /world/gazebo_world/control --reqtype gz.msgs.WorldControl --reptype gz.msgs.Boolean --timeout 1000 --req 'pause: false' >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.5
+    done
+  ) &
   bg_pids+=($!)
 
   info "Keyboard control active in Gazebo window (Arrow keys, WASD, IJKL, Space=Stop)."

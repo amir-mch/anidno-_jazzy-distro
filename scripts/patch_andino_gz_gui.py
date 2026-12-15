@@ -1,10 +1,24 @@
 #!/usr/bin/env python3
-"""Patch andino_gz GUI, Nav2 params, and RViz2 config for ROS 2 Jazzy."""
+"""Patch andino_gz GUI, URDF, Nav2 params, and RViz2 config for ROS 2 Jazzy."""
 import os
 import re
 import sys
 import yaml
 
+
+ANDINO_LINKS = [
+    "base_footprint",
+    "base_link",
+    "lidar_base_link",
+    "battery_base_link",
+    "caster_link",
+    "left_wheel",
+    "right_wheel",
+    "left_motor",
+    "right_motor",
+    "rplidar_laser_link",
+    "camera_link",
+]
 
 COLLISION_MONITOR_BLOCK = """
 collision_monitor:
@@ -78,7 +92,7 @@ docking_server:
 
 
 def patch_default_config(config_path: str) -> None:
-    """Tune Teleop velocities and enable KeyPublisher in Gazebo GUI config."""
+    """Tune Teleop velocities, enable KeyPublisher, and unpause Gazebo on startup."""
     with open(config_path, "r", encoding="utf-8") as f:
         text = f.read()
 
@@ -98,6 +112,8 @@ def patch_default_config(config_path: str) -> None:
     if count == 0:
         print(f"Warning: Teleop plugin block not found in {config_path}")
 
+    new_text = new_text.replace("<start_paused>true</start_paused>", "<start_paused>false</start_paused>")
+
     if 'filename="KeyPublisher"' not in new_text:
         key_pub_block = (
             '\n<!-- Key Publisher -->\n'
@@ -114,8 +130,21 @@ def patch_default_config(config_path: str) -> None:
     print(f"Patched Gazebo GUI config: {config_path}")
 
 
+def patch_urdf(urdf_path: str) -> None:
+    """Remove nonexistent caster joints from JointStatePublisher in andino_gz.urdf.xacro."""
+    with open(urdf_path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    text = re.sub(r'\s*<joint_name>caster_wheel_joint</joint_name>', '', text)
+    text = re.sub(r'\s*<joint_name>caster_rotation_joint</joint_name>', '', text)
+
+    with open(urdf_path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(f"Patched URDF config: {urdf_path}")
+
+
 def patch_nav2_params(params_path: str) -> None:
-    """Update nav2_params.yaml for ROS 2 Jazzy Nav2 compatibility."""
+    """Update nav2_params.yaml for ROS 2 Jazzy Nav2 compatibility and initial AMCL pose."""
     with open(params_path, "r", encoding="utf-8") as f:
         text = f.read()
 
@@ -139,6 +168,21 @@ def patch_nav2_params(params_path: str) -> None:
         "        inflation_radius: 0.35\n      always_send_full_costmap: True",
     )
 
+    # Ensure AMCL publishes map -> odom at spawn
+    if "set_initial_pose:" not in text:
+        text = text.replace(
+            "amcl:\n  ros__parameters:\n    use_sim_time: True",
+            (
+                "amcl:\n  ros__parameters:\n    use_sim_time: True\n"
+                "    set_initial_pose: true\n"
+                "    initial_pose:\n"
+                "      x: 0.0\n"
+                "      y: 0.0\n"
+                "      z: 0.0\n"
+                "      yaw: 0.0"
+            ),
+        )
+
     if "collision_monitor:" not in text:
         text = text.rstrip() + "\n" + COLLISION_MONITOR_BLOCK
     if "docking_server:" not in text:
@@ -150,7 +194,7 @@ def patch_nav2_params(params_path: str) -> None:
 
 
 def patch_rviz_config(rviz_path: str) -> None:
-    """Ensure RViz2 displays Map, Global Plan, AMCL Particles, and Global Costmap."""
+    """Fix RobotModel QoS & links, TF frames, and ensure Nav2/SLAM displays exist."""
     with open(rviz_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
@@ -161,6 +205,55 @@ def patch_rviz_config(rviz_path: str) -> None:
     cfg["Visualization Manager"]["Views"]["Current"]["Pitch"] = 1.57
 
     displays = cfg["Visualization Manager"]["Displays"]
+    for disp in displays:
+        if disp.get("Name") == "RobotModel":
+            disp["Description Topic"] = {
+                "Depth": 5,
+                "Durability Policy": "Transient Local",
+                "History Policy": "Keep Last",
+                "Reliability Policy": "Reliable",
+                "Value": "/robot_description",
+            }
+            links = {
+                "All Links Enabled": True,
+                "Expand Joint Details": False,
+                "Expand Link Details": False,
+                "Expand Tree": False,
+                "Link Tree Style": "Links in Alphabetic Order",
+            }
+            for link_name in ANDINO_LINKS:
+                links[link_name] = {
+                    "Alpha": 1,
+                    "Show Axes": False,
+                    "Show Trail": False,
+                    "Value": True,
+                }
+            disp["Links"] = links
+        elif disp.get("Name") == "TF":
+            frames = {"All Enabled": True}
+            for frame_name in ANDINO_LINKS + ["odom", "map"]:
+                frames[frame_name] = {"Value": True}
+            disp["Frames"] = frames
+            disp["Tree"] = {
+                "map": {
+                    "odom": {
+                        "base_link": {
+                            "base_footprint": {},
+                            "battery_base_link": {},
+                            "camera_link": {},
+                            "caster_link": {},
+                            "left_motor": {},
+                            "left_wheel": {},
+                            "lidar_base_link": {
+                                "rplidar_laser_link": {},
+                            },
+                            "right_motor": {},
+                            "right_wheel": {},
+                        }
+                    }
+                }
+            }
+
     names = {d.get("Name") for d in displays}
 
     if "Map" not in names:
@@ -281,10 +374,13 @@ if __name__ == "__main__":
     target = sys.argv[1]
     if os.path.isdir(target):
         gui_cfg = os.path.join(target, "config_gui", "default.config")
+        urdf_cfg = os.path.join(target, "urdf", "andino_gz.urdf.xacro")
         nav2_cfg = os.path.join(target, "config", "nav2_params.yaml")
         rviz_cfg = os.path.join(target, "rviz", "andino_gz.rviz")
         if os.path.isfile(gui_cfg):
             patch_default_config(gui_cfg)
+        if os.path.isfile(urdf_cfg):
+            patch_urdf(urdf_cfg)
         if os.path.isfile(nav2_cfg):
             patch_nav2_params(nav2_cfg)
         if os.path.isfile(rviz_cfg):
